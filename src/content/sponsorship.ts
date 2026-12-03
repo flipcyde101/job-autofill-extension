@@ -577,7 +577,19 @@ const EXPERIENCE_NOUN_PHRASE =
 
 /** Pulls required / preferred years-of-experience figures from the posting. */
 function extractExperience(text: string): { required: string | null; preferred: string | null } {
-  const lower = text.toLowerCase();
+  // Collapse repeated counts only within an experience duration. Contradictory
+  // repeats and unsupported fractional bounds must not become an upper bound.
+  const lower = text.toLowerCase().replace(
+    /(?<![\w.])(\d{1,2}(?:\.\d{1,2})?)(?![\d.])(?:[ \t]*\([ \t]*(\d{1,2}(?:\.\d{1,2})?)[ \t]*\))?(?:[ \t]*(to|[-\u2013\u2014])[ \t]*(\d{1,2}(?:\.\d{1,2})?)(?![\d.])(?:[ \t]*\([ \t]*(\d{1,2}(?:\.\d{1,2})?)[ \t]*\))?)?(?=[ \t]*(?:\+[ \t]*)?(?:years?|yrs?)\b)/g,
+    (match, first: string, repeatedFirst: string | undefined, separator: string | undefined, last: string | undefined,
+      repeatedLast: string | undefined) => {
+      if (repeatedFirst === undefined && repeatedLast === undefined) return match;
+      if (first.includes('.') || last?.includes('.') ||
+          (repeatedFirst !== undefined && repeatedFirst !== first) ||
+          (repeatedLast !== undefined && repeatedLast !== last)) return match.replace(/\d/g, 'x');
+      return separator ? `${first} ${separator} ${last}` : first;
+    },
+  );
   // A 1–20 year count (with leading/trailing-digit guards so "50 years" doesn't
   // match as "5"). This is only a cheap backstop now — the real guard against
   // company-age numbers ("For more than 50 years, we have…") is that we only read

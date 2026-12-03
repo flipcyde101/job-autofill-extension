@@ -467,6 +467,94 @@ describe('analyze — eligibility verdict', () => {
 });
 
 describe('analyze — experience extraction', () => {
+  describe('repeated parenthesized experience counts (#435)', () => {
+    it.each([
+      ['Five (5) years of experience required.', '5+ yrs'],
+      ['Ten (10)+ years of experience required.', '10+ yrs'],
+      ['Minimum of three (3) years of experience.', '3+ yrs'],
+      ['At least two (2) years of relevant experience.', '2+ yrs'],
+      ['5 (five) years of experience required.', '5+ yrs'],
+      ['Five years of experience required.', '5+ yrs'],
+      ['5 years of experience required.', '5+ yrs'],
+      ['5  ( 5 ) yrs of experience required.', '5+ yrs'],
+    ])('reads an equivalent count in %s', (text, want) => {
+      expect(analyze(text).experience.required).toBe(want);
+    });
+
+    it('keeps a preferred parenthesized count out of required', () => {
+      expect(analyze('Eight (8) years of experience preferred.').experience).toEqual({
+        required: null,
+        preferred: '8+ yrs',
+      });
+    });
+
+    it.each([
+      'Three (5) years of experience required.',
+      '(5) years of experience required.',
+      '3.5 (5) years of experience required.',
+      '5 (5.0) years of experience required.',
+      'Do you have five (5) years of experience?',
+      'Our founders have five (5) years of experience in logistics.',
+    ])('does not invent an applicant requirement from %s', (text) => {
+      expect(analyze(text).experience.required).toBeNull();
+    });
+
+    it('preserves the requirement next to an unrelated parenthesized version', () => {
+      expect(analyze('Python 3 (3.10) and 4 years of experience required.').experience.required).toBe('4+ yrs');
+    });
+  });
+
+  describe('parenthesized experience ranges (#435)', () => {
+    it.each([
+      ['Five (5) to seven (7) years of experience required.', '5\u20137 yrs'],
+      ['Three (3)-five (5) years of experience required.', '3\u20135 yrs'],
+      ['Minimum of five (5) to seven (7) years of experience.', '5\u20137 yrs'],
+      ['Five (5) to seven years of experience required.', '5\u20137 yrs'],
+      ['Five to seven (7) years of experience required.', '5\u20137 yrs'],
+    ])('keeps both bounds in %s', (text, want) => {
+      expect(analyze(text).experience.required).toBe(want);
+    });
+
+    it('keeps a preferred range out of required', () => {
+      expect(analyze('Five (5) to seven (7) years of experience preferred.').experience).toEqual({
+        required: null,
+        preferred: '5\u20137 yrs',
+      });
+    });
+
+    it.each([
+      'Five (6) to seven (7) years of experience required.',
+      '3.5 (5) to seven (7) years of experience required.',
+      '3.5 (3.5) to seven (7) years of experience required.',
+      'Five (5) to 7.5 (7.5) years of experience required.',
+      'Five (5) to seven (8) years of experience required.',
+      'Five (6) to seven years of experience required.',
+      'Five to seven (8) years of experience required.',
+      'Five (5) to seven (8) years of experience preferred.',
+    ])('does not invent a bound when the repeated number disagrees in %s', (text) => {
+      expect(analyze(text).experience).toEqual({ required: null, preferred: null });
+    });
+
+    it('preserves separate required and preferred parenthesized counts', () => {
+      expect(analyze('Five (5) years of experience required. Eight (8) years of experience preferred.').experience)
+        .toEqual({ required: '5+ yrs', preferred: '8+ yrs' });
+    });
+
+    it('preserves a range and a separate preferred count', () => {
+      expect(analyze('Five (5) to seven (7) years of experience required. Eight (8) years of experience preferred.').experience)
+        .toEqual({ required: '5\u20137 yrs', preferred: '8+ yrs' });
+    });
+
+    it('keeps a separate preferred count when a range is contradictory', () => {
+      expect(analyze('Five (6) to seven (7) years of experience required. Eight (8) years of experience preferred.').experience)
+        .toEqual({ required: null, preferred: '8+ yrs' });
+    });
+
+    it('normalizes a non-breaking space before the year unit', () => {
+      expect(analyze('Five (5)\u00a0years of experience required.').experience.required).toBe('5+ yrs');
+    });
+  });
+
   it('pulls a required years-of-experience figure', () => {
     const a = analyze('We require a minimum of 5 years of experience in backend engineering.');
     expect(a.experience.required).toBe('5+ yrs');
@@ -643,9 +731,8 @@ describe('analyze — experience extraction', () => {
       expect(analyze('Our founders have over 15 yrs of experience in logistics.').experience.required).toBeNull();
     });
 
-    it('still ignores a decimal count and a parenthetical numeral', () => {
+    it('still ignores a decimal count', () => {
       expect(analyze('1.5 yrs of experience required.').experience.required).toBeNull();
-      expect(analyze('Five (5) years of experience required.').experience.required).toBeNull();
     });
   });
 
